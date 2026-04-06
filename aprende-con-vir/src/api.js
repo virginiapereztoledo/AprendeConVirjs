@@ -46,19 +46,13 @@ export async function getTopics(grade, subject) {
   }
 }
 
-export async function getTopicContent(grade, subject, topicTitle) {
+export async function getTopicIntroAndVideo(grade, subject, topicTitle) {
   const prompt = `
-    Genera contenido educativo EXTREMADAMENTE COMPLETO para el tema "${topicTitle}" de la asignatura ${subject} para ${grade}º de primaria.
+    Genera una introducción educativa y busca un video de YouTube para el tema "${topicTitle}" de ${subject} para ${grade}º de primaria.
     
-    Necesito EXACTAMENTE:
     1. Una introducción breve y clara (Markdown).
-    2. Una URL de video de YouTube educativa real sobre este tema (ej. de canales como Happy Learning, Eduteca, etc.).
-    3. 20 preguntas tipo test (4 opciones, 1 correcta).
-    4. 5 preguntas de unir (3-4 parejas cada una).
-    5. 5 preguntas de rellenar huecos.
-    6. 40 preguntas para un examen final (mezcla de tipos).
+    2. Una URL de video de YouTube educativa real sobre este tema.
     
-    Asegúrate de que el lenguaje sea adecuado para un niño de ${grade}º de primaria.
     Devuelve un JSON con: introduction, videoUrl, practiceQuestions (array de 30), examQuestions (array de 40).
   `;
 
@@ -72,7 +66,55 @@ export async function getTopicContent(grade, subject, topicTitle) {
           type: Type.OBJECT,
           properties: {
             introduction: { type: Type.STRING },
-            videoUrl: { type: Type.STRING },
+             videoUrl: { type: Type.STRING }
+          },
+          required: ["introduction", "videoUrl"]
+        }
+      }
+    });
+    return JSON.parse(response.text);
+  } catch (error) {
+    console.error("Error fetching intro/video:", error);
+    throw error;
+  }
+}
+export async function getPracticeQuestions(grade, subject, topicTitle) {
+  const prompt = `
+    Genera 30 preguntas de práctica para el tema "${topicTitle}" de ${subject} para ${grade}º de primaria.
+    
+    Necesito EXACTAMENTE:
+    - 20 preguntas tipo test (4 opciones, 1 correcta).
+    - 5 preguntas de unir (3-4 parejas cada una).
+    - 5 preguntas de rellenar huecos.
+    
+    Devuelve un JSON con un array "practiceQuestions" de 30 objetos con id, type (test, match, fill), question, options, correctAnswer, pairs, textBefore, textAfter.
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+export async function getPracticeQuestions(grade, subject, topicTitle) {
+  const prompt = `
+    Genera 30 preguntas de práctica para el tema "${topicTitle}" de ${subject} para ${grade}º de primaria.
+    
+    Necesito EXACTAMENTE:
+    - 20 preguntas tipo test (4 opciones, 1 correcta).
+    - 5 preguntas de unir (3-4 parejas cada una).
+    - 5 preguntas de rellenar huecos.
+    
+    Devuelve un JSON con un array "practiceQuestions" de 30 objetos con id, type (test, match, fill), question, options, correctAnswer, pairs, textBefore, textAfter.
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: prompt,
             practiceQuestions: {
               type: Type.ARRAY,
               items: {
@@ -98,7 +140,37 @@ export async function getTopicContent(grade, subject, topicTitle) {
                 },
                 required: ["id", "type", "question"]
               }
+              }
             },
+                                                     required: ["practiceQuestions"]
+        }
+      }
+    });
+    return JSON.parse(response.text).practiceQuestions;
+  } catch (error) {
+    console.error("Error fetching practice questions:", error);
+    throw error;
+  }
+}
+
+export async function getExamQuestions(grade, subject, topicTitle) {
+  const prompt = `
+    Genera 40 preguntas de examen final para el tema "${topicTitle}" de ${subject} para ${grade}º de primaria.
+    
+    Mezcla tipos: test, unir y rellenar.
+    
+    Devuelve un JSON con un array "examQuestions" de 40 objetos con id, type, question, options, correctAnswer, pairs, textBefore, textAfter.
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+           type: Type.OBJECT,
+          properties: {
             examQuestions: {
               type: Type.ARRAY,
               items: {
@@ -126,15 +198,33 @@ export async function getTopicContent(grade, subject, topicTitle) {
               }
             }
           },
-          required: ["introduction", "videoUrl", "practiceQuestions", "examQuestions"]
+          required: ["examQuestions"]
         }
       }
     });
-
-    const data = JSON.parse(response.text);
-    return data;
+  return JSON.parse(response.text).examQuestions;
   } catch (error) {
-    console.error("Error fetching topic content:", error);
+    console.error("Error fetching exam questions:", error);
+    throw error;
+  }
+}
+
+export async function getTopicContent(grade, subject, topicTitle) {
+  // This function now orchestrates the smaller calls to avoid truncation
+  try {
+    const [introData, practiceQuestions, examQuestions] = await Promise.all([
+      getTopicIntroAndVideo(grade, subject, topicTitle),
+      getPracticeQuestions(grade, subject, topicTitle),
+      getExamQuestions(grade, subject, topicTitle)
+    ]);
+
+    return {
+      ...introData,
+      practiceQuestions,
+      examQuestions
+    };
+  } catch (error) {
+    console.error("Error fetching full topic content:", error);
     throw error;
   }
 }
